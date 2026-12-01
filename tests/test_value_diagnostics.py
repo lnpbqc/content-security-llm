@@ -19,6 +19,23 @@ def test_value_input_uses_body_without_source_metadata():
     assert result["text"] == "original body"
     assert "_source" not in json.dumps(result)
 
+def test_value_validation_matches_the_body_seen_by_the_model():
+    service = GovernanceService(None, None, None, None)
+    sample = {"id": "2", "text": "title: metadata only\ntext: 原文 quote", "language": "zh",
+              "metadata": {"text": "原文 quote"}}
+    policy = BusinessGovernanceData(None, connection_factory=lambda: None).policy("governance-value", "general-v1")
+    dimensions = [{"name": item["name"], "reason": "有正文", "evidence": ["原文 quote"]}
+                  for item in policy["dimensions"]]
+    output = {"sample_id": "2", "status": "scored", "dimensions": dimensions}
+    service._validate("governance-value", sample, policy, output)
+
+    dimensions[0]["evidence"] = ["metadata only"]
+    with pytest.raises(ValueError, match="评分理由或证据无效"):
+        service._validate("governance-value", sample, policy, output)
+
+    sample["metadata"] = {}
+    service._validate("governance-value", sample, policy, output)
+
 def test_error_call_preserves_diagnostics_without_changing_status():
     captured={}
     class Calls:

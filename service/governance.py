@@ -212,6 +212,12 @@ class GovernanceService:
         # 以显式 status/findings 和服务端校验为准；原始检查项仍留在样本输出中。
         return {**repair, "labelJudgment": judgment}
 
+    @staticmethod
+    def _value_text(sample: Dict[str, Any]) -> str:
+        """取价值评分使用的正文，兼容仅有 text 的样本。"""
+        body = sample.get("metadata", {}).get("text", sample["text"])
+        return body if isinstance(body, str) else ""
+
     def _model_input(self, kind: str, sample: Dict[str, Any], policy: Dict[str, Any]) -> Dict[str, Any]:
         """按任务类型组装单条模型输入；风险文本先遮蔽。"""
         if kind == "ethnic-multilingual":
@@ -223,8 +229,8 @@ class GovernanceService:
                                      + ("重点解释语义权重。" if policy["analysis_mode"] == "semantic_weighting"
                                         else "重点解释风险分层依据。"))}
         if kind == "governance-value":
-            return {"sample_id": sample["id"], "text": sample.get("metadata", {}).get("text", sample["text"]),
-                    "instructions": "每个评分维度都必须给出理由和至少一段正文中逐字存在的连续引用，0分也不能返回空evidence。零分引用仅用于说明所评文本范围，不代表该维度存在正面证据；不得编造引用。无法依据正文评价时返回unavailable并说明原因，不生成分数。",
+            return {"sample_id": sample["id"], "text": self._value_text(sample),
+                    "instructions": "仅根据 text 和评分方案评估。零分引用用于说明所评文本范围，不代表该维度存在正面证据。",
                     "language": sample["language"], "rubric": {
                         key: policy[key] for key in ("scheme_id", "dimensions", "score_min", "score_max")
                     }}
@@ -277,13 +283,14 @@ class GovernanceService:
             if output["sample_id"] != sample["id"]:
                 raise ValueError("样本 ID 不一致")
             if output["status"] == "scored":
+                body = self._value_text(sample)
                 expected = {dimension["name"] for dimension in policy["dimensions"]}
                 actual = [dimension["name"] for dimension in output["dimensions"]]
                 if len(actual) != len(expected) or set(actual) != expected:
                     raise ValueError("评分维度不完整或重复")
                 for dimension in output["dimensions"]:
                     if not dimension["reason"].strip() or not dimension["evidence"] or any(
-                        not quote.strip() or quote not in sample["text"] for quote in dimension["evidence"]
+                        not quote.strip() or quote not in body for quote in dimension["evidence"]
                     ):
                         raise ValueError("评分理由或证据无效")
             return

@@ -32,7 +32,7 @@ class ValueSampleOutput(AssessmentModel):
     @model_validator(mode="after")
     def check_status(self) -> "ValueSampleOutput":
         """要求不可评估样本只有原因、没有虚构的维度分数。"""
-        if self.status == "unavailable" and (self.dimensions or not self.unavailable_reason):
+        if self.status == "unavailable" and (self.dimensions or not (self.unavailable_reason or "").strip()):
             raise ValueError("unavailable output requires a reason and no scores")
         if self.status == "scored" and self.unavailable_reason:
             raise ValueError("scored output cannot have an unavailable reason")

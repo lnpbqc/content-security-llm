@@ -27,6 +27,25 @@ class AssessmentTests(unittest.TestCase):
         self.assertIn('待修正数据', self.requests[1]['messages'][-1]['content'])
         self.assertEqual([c.kwargs['status'] for c in self.calls.create.call_args_list], ['error', 'success'])
 
+    def test_value_retry_clears_scores_and_preserves_unavailable_reason(self):
+        unavailable = {"sample_id": "17", "status": "unavailable", "dimensions": [],
+                       "unavailable_reason": "只有标题，缺少可评估内容"}
+        invalid = {**unavailable, "dimensions": [
+            {"name": "文化价值", "score": 0, "reason": "资料不足", "evidence": ["标题"]}
+        ]}
+        self.content = [json.dumps(invalid, ensure_ascii=False), json.dumps(unavailable, ensure_ascii=False)]
+        result = self.invoke(g.ValueSampleOutput, input='{"sample_id":"17","text":"标题"}')
+
+        self.assertEqual(result.status, "unavailable")
+        self.assertEqual(result.unavailable_reason, unavailable["unavailable_reason"])
+        self.assertEqual(result.dimensions, [])
+        self.assertEqual(len(self.requests), 2)
+        first_prompt = self.requests[0]["messages"][0]["content"]
+        retry_prompt = self.requests[1]["messages"][-1]["content"]
+        self.assertNotIn("无法判断的数值使用0", first_prompt)
+        self.assertIn('"dimensions":[]', retry_prompt)
+        self.assertEqual([c.kwargs["status"] for c in self.calls.create.call_args_list], ["error", "success"])
+
     def test_second_provider_failure_returns_unavailable(self):
         self.content, self.status = '{}', [200, 503]
         self.assertEqual(self.invoke().assessment_status, 'unavailable')
